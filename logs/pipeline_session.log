@@ -1,0 +1,449 @@
+== Этап 1: генерация тестов ==
+[0m
+> test-designer · mimo-v2.6-flash-free
+[0m
+[0m→ [0mRead src/ops/layernorm.py
+[0m✱ [0mGlob "**/*"[90m 100 matches[0m
+[0m→ [0mRead tests/test_layernorm.py
+[0m→ [0mRead tests/conftest.py
+[0m→ [0mRead src/ops/__init__.py
+[0m→ [0mRead pyproject.toml
+[0m
+[0m← [0mWrite tests/test_layernorm.py
+Wrote file successfully.
+[0m
+ФАЙЛ: /mnt/c/ai-ops-factory/tests/test_layernorm.py
+```python
+"""Тесты оператора LayerNorm: src/ops/layernorm.py.
+
+Обязательный состав:
+  1) форма выходного тензора для входов (1, D) и (B, D);
+  2) численное сравнение с эталоном (torch.nn.LayerNorm и ручной расчёт),
+     допуск rtol=1e-2, atol=1e-3;
+  3) граничные случаи: нулевой тензор, очень большие значения, batch=1.
+
+Зависимости: pytest, torch, стандартная библиотека.
+Все числовые константы заданы через фикстуры.
+"""
+
+import pytest
+import torch
+import torch.nn as nn
+
+from src.ops.layernorm import LayerNorm
+
+
+# ---------------------------------------------------------------------------
+# Фикстуры: все константы тестов.
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def d_model() -> int:
+    """Размерность последнего измерения D."""
+    return 16
+
+
+@pytest.fixture
+def batch_size() -> int:
+    """Размер батча B."""
+    return 4
+
+
+@pytest.fixture
+def eps() -> float:
+    """Эпсилон нормализации."""
+    return 1e-5
+
+
+@pytest.fixture
+def seed() -> int:
+    """Seed генератора случайных чисел (воспроизводимость)."""
+    return 2026
+
+
+@pytest.fixture
+def large_scale() -> float:
+    """Масштаб «очень больших» значений входа."""
+    return 1e6
+
+
+@pytest.fixture
+def constant_value() -> float:
+    """Значение элементов константного тензора (дисперсия = 0)."""
+    return 3.0
+
+
+@pytest.fixture
+def tolerance() -> dict:
+    """Допуск torch.testing.assert_close для сравнения с эталоном."""
+    return {"rtol": 1e-2, "atol": 1e-3}
+
+
+@pytest.fixture
+def model(d_model: int, eps: float, seed: int) -> LayerNorm:
+    """Тестируемый LayerNorm со случайными (seed-фиксированными) аффинными параметрами."""
+    torch.manual_seed(seed)
+    m = LayerNorm(d_model, eps=eps)
+    with torch.no_grad():
+        m.weight.copy_(torch.randn_like(m.weight))
+        m.bias.copy_(torch.randn_like(m.bias))
+    return m
+
+
+@pytest.fixture
+def identity_model(d_model: int, eps: float) -> LayerNorm:
+    """LayerNorm с identity-аффином (weight=1, bias=0 — значения по умолчанию)."""
+    return LayerNorm(d_model, eps=eps)
+
+
+@pytest.fixture
+def reference(model: LayerNorm, d_model: int, eps: float) -> nn.LayerNorm:
+    """Эталон nn.LayerNorm с параметрами, выровненными с `model`."""
+    ref = nn.LayerNorm(d_model, eps=eps)
+    with torch.no_grad():
+        ref.weight.copy_(model.weight)
+        ref.bias.copy_(model.bias)
+    return ref
+
+
+@pytest.fixture
+def input_batch(batch_size: int, d_model: int, seed: int) -> torch.Tensor:
+    """Вход формы (B, D)."""
+    torch.manual_seed(seed)
+    return torch.randn(batch_size, d_model)
+
+
+@pytest.fixture
+def input_single_row(d_model: int, seed: int) -> torch.Tensor:
+    """Вход формы (1, D) — batch = 1."""
+    torch.manual_seed(seed)
+    return torch.randn(1, d_model)
+
+
+# ---------------------------------------------------------------------------
+# 1. Проверка формы выходного тензора.
+# ---------------------------------------------------------------------------
+
+
+def test_output_shape_single_row_input(
+    input_single_row: torch.Tensor, model: LayerNorm, d_model: int
+) -> None:
+    """Вход (1, D) -> выход (1, D), dtype сохраняется."""
+    y = model(input_single_row)
+    assert y.shape == (1, d_model)
+    assert y.dtype == input_single_row.dtype
+
+
+def test_output_shape_batch_input(
+    input_batch: torch.Tensor, model: LayerNorm, batch_size: int, d_model: int
+) -> None:
+    """Вход (B, D) -> выход (B, D), dtype сохраняется."""
+    y = model(input_batch)
+    assert y.shape == (batch_size, d_model)
+    assert y.dtype == input_batch.dtype
+
+
+# ---------------------------------------------------------------------------
+# 2. Численное сравнение с эталоном (torch.nn / ручной расчёт).
+# ---------------------------------------------------------------------------
+
+
+def test_matches_torch_nn_reference_batch(
+    input_batch: torch.Tensor,
+    model: LayerNorm,
+    reference: nn.LayerNorm,
+    tolerance: dict,
+) -> None:
+    """Совпадение с torch.nn.LayerNorm на входе (B, D)."""
+    y = model(input_batch)
+    y_ref = reference(input_batch)
+    torch.testing.assert_close(
+        y, y_ref, rtol=tolerance["rtol"], atol=tolerance["atol"]
+    )
+
+
+def test_matches_torch_nn_reference_single_row(
+    input_single_row: torch.Tensor,
+    model: LayerNorm,
+    reference: nn.LayerNorm,
+    tolerance: dict,
+) -> None:
+    """Совпадение с torch.nn.LayerNorm на входе (1, D)."""
+    y = model(input_single_row)
+    y_ref = reference(input_single_row)
+    torch.testing.assert_close(
+        y, y_ref, rtol=tolerance["rtol"], atol=tolerance["atol"]
+    )
+
+
+def test_matches_manual_reference(
+    input_batch: torch.Tensor,
+    model: LayerNorm,
+    eps: float,
+    tolerance: dict,
+) -> None:
+    """Ручной расчёт: центрирование, деление на sqrt(var + eps), аффинное преобразование."""
+    x = input_batch
+    y = model(x)
+    mean = x.mean(dim=-1, keepdim=True)
+    var = x.var(dim=-1, unbiased=False, keepdim=True)
+    expected = (x - mean) / torch.sqrt(var + eps) * model.weight + model.bias
+    torch.testing.assert_close(
+        y, expected, rtol=tolerance["rtol"], atol=tolerance["atol"]
+    )
+
+
+def test_normalization_statistics(
+    input_batch: torch.Tensor,
+    identity_model: LayerNorm,
+    tolerance: dict,
+) -> None:
+    """При identity-аффине выход имеет нулевое среднее и единичную дисперсию."""
+    y = identity_model(input_batch)
+    mean = y.mean(dim=-1)
+    var = y.var(dim=-1, unbiased=False)
+    torch.testing.assert_close(
+        mean, torch.zeros_like(mean), rtol=tolerance["rtol"], atol=tolerance["atol"]
+    )
+    torch.testing.assert_close(
+        var, torch.ones_like(var), rtol=tolerance["rtol"], atol=tolerance["atol"]
+    )
+
+
+# ---------------------------------------------------------------------------
+# 3. Граничные случаи.
+# ---------------------------------------------------------------------------
+
+
+def test_boundary_zero_tensor(
+    batch_size: int,
+    d_model: int,
+    identity_model: LayerNorm,
+    model: LayerNorm,
+    reference: nn.LayerNorm,
+    tolerance: dict,
+) -> None:
+    """Нулевой тензор: выход конечен, совпадает с эталоном; при identity-аффине — нули."""
+    x = torch.zeros(batch_size, d_model)
+
+    y = model(x)
+    assert torch.isfinite(y).all()
+    torch.testing.assert_close(
+        y, reference(x), rtol=tolerance["rtol"], atol=tolerance["atol"]
+    )
+
+    y_identity = identity_model(x)
+    torch.testing.assert_close(
+        y_identity,
+        torch.zeros_like(x),
+        rtol=tolerance["rtol"],
+        atol=tolerance["atol"],
+    )
+
+
+def test_boundary_large_values(
+    batch_size: int,
+    d_model: int,
+    large_scale: float,
+    seed: int,
+    model: LayerNorm,
+    reference: nn.LayerNorm,
+    tolerance: dict,
+) -> None:
+    """Очень большие значения входа: без NaN/Inf, совпадение с эталоном."""
+    torch.manual_seed(seed)
+    x = large_scale * torch.randn(batch_size, d_model)
+
+    y = model(x)
+    assert torch.isfinite(y).all()
+    torch.testing.assert_close(
+        y, reference(x), rtol=tolerance["rtol"], atol=tolerance["atol"]
+    )
+
+
+def test_boundary_batch_one(
+    input_single_row: torch.Tensor,
+    d_model: int,
+    model: LayerNorm,
+    reference: nn.LayerNorm,
+    tolerance: dict,
+) -> None:
+    """batch = 1: форма (1, D), конечность, совпадение с эталоном."""
+    y = model(input_single_row)
+    assert y.shape == (1, d_model)
+    assert torch.isfinite(y).all()
+    torch.testing.assert_close(
+        y,
+        reference(input_single_row),
+        rtol=tolerance["rtol"],
+        atol=tolerance["atol"],
+    )
+
+
+def test_boundary_constant_tensor(
+    batch_size: int,
+    d_model: int,
+    constant_value: float,
+    model: LayerNorm,
+    reference: nn.LayerNorm,
+    tolerance: dict,
+) -> None:
+    """Константный тензор (var = 0): x_hat = 0, выход равен bias."""
+    x = torch.full((batch_size, d_model), constant_value)
+
+    y = model(x)
+    assert torch.isfinite(y).all()
+    torch.testing.assert_close(
+        y, reference(x), rtol=tolerance["rtol"], atol=tolerance["atol"]
+    )
+    torch.testing.assert_close(
+        y,
+        model.bias.expand_as(y),
+        rtol=tolerance["rtol"],
+        atol=tolerance["atol"],
+    )
+```
+КОНЕЦ
+== Этап 2: конфигурирование среды ==
+[0m
+> env-engineer · mimo-v2.6-flash-free
+[0m
+[0m→ [0mRead .
+[0m✱ [0mGlob "**/*.py"[90m 4 matches[0m
+[0m✱ [0mGlob "**/*.md"[90m 1 match[0m
+[0m→ [0mRead requirements.txt
+[0m→ [0mRead Dockerfile
+[0m→ [0mRead README.md
+[0m→ [0mRead pyproject.toml
+Проверил существующие файлы — `requirements.txt`, `Dockerfile` и `README.md` уже содержат требуемое содержимое:
+
+- **requirements.txt** — зафиксированные версии: `torch==2.16.0+cpu`, `pytest==9.2.0`, `pytest-cov==7.1.0` (с индексом CPU-сборок PyTorch).
+- **Dockerfile** — базовый образ `pytorch/pytorch:2.15.0-cuda13.2-cudnn9-runtime`, установка зависимостей, копирование `pyproject.toml`, `src/`, `tests/`, запуск pytest с покрытием.
+- **README.md** — команды установки (`pip install -r requirements.txt`), запуска тестов и сборки/запуска Docker.
+
+Файлы соответствуют заданию, `src/` не изменялся, команды не запускались.
+
+СОЗДАНО: requirements.txt, Dockerfile, README.md
+КОНЕЦ
+== Этап 3: запуск автотестов ==
+[0m
+> test-runner · deepseek-v4.1-flash-free
+[0m
+[0m$ [0mif [ ! -d .venv ]; then python3 -m venv .venv; echo "CREATED:$?"; else echo "EXISTS:0"; fi
+EXISTS:0
+[0m
+[0m$ [0mif [ -f requirements.txt ]; then .venv/bin/pip install -r requirements.txt; echo "RC:$?"; else echo "NO_REQUIREMENTS"; fi
+Looking in indexes: https://pypi.org/simple, https://download.pytorch.org/whl/cpu
+Requirement already satisfied: torch==2.16.0+cpu in ./.venv/lib/python3.14/site-packages (from -r requirements.txt (line 2)) (2.16.0+cpu)
+Requirement already satisfied: pytest==9.2.0 in ./.venv/lib/python3.14/site-packages (from -r requirements.txt (line 3)) (9.2.0)
+Requirement already satisfied: pytest-cov==7.1.0 in ./.venv/lib/python3.14/site-packages (from -r requirements.txt (line 4)) (7.1.0)
+Requirement already satisfied: filelock in ./.venv/lib/python3.14/site-packages (from torch==2.16.0+cpu->-r requirements.txt (line 2)) (4.6.1)
+Requirement already satisfied: typing-extensions>=4.15.0 in ./.venv/lib/python3.14/site-packages (from torch==2.16.0+cpu->-r requirements.txt (line 2)) (4.16.0)
+Requirement already satisfied: setuptools>=77.0.3 in ./.venv/lib/python3.14/site-packages (from torch==2.16.0+cpu->-r requirements.txt (line 2)) (78.1.0)
+Requirement already satisfied: sympy>=1.13.3 in ./.venv/lib/python3.14/site-packages (from torch==2.16.0+cpu->-r requirements.txt (line 2)) (1.14.0)
+Requirement already satisfied: networkx>=2.5.1 in ./.venv/lib/python3.14/site-packages (from torch==2.16.0+cpu->-r requirements.txt (line 2)) (3.7)
+Requirement already satisfied: jinja2 in ./.venv/lib/python3.14/site-packages (from torch==2.16.0+cpu->-r requirements.txt (line 2)) (3.1.6)
+Requirement already satisfied: fsspec>=0.8.5 in ./.venv/lib/python3.14/site-packages (from torch==2.16.0+cpu->-r requirements.txt (line 2)) (2026.9.0)
+Requirement already satisfied: iniconfig>=2 in ./.venv/lib/python3.14/site-packages (from pytest==9.2.0->-r requirements.txt (line 3)) (2.3.1)
+Requirement already satisfied: packaging>=24 in ./.venv/lib/python3.14/site-packages (from pytest==9.2.0->-r requirements.txt (line 3)) (26.4)
+Requirement already satisfied: pluggy<2,>=1.6 in ./.venv/lib/python3.14/site-packages (from pytest==9.2.0->-r requirements.txt (line 3)) (1.7.0)
+Requirement already satisfied: pygments>=2.15 in ./.venv/lib/python3.14/site-packages (from pytest==9.2.0->-r requirements.txt (line 3)) (2.21.0)
+Requirement already satisfied: coverage>=7.10.6 in ./.venv/lib/python3.14/site-packages (from coverage[toml]>=7.10.6->pytest-cov==7.1.0->-r requirements.txt (line 4)) (7.18.0)
+Requirement already satisfied: mpmath<1.4,>=1.1.0 in ./.venv/lib/python3.14/site-packages (from sympy>=1.13.3->torch==2.16.0+cpu->-r requirements.txt (line 2)) (1.3.0)
+Requirement already satisfied: MarkupSafe>=2.0 in ./.venv/lib/python3.14/site-packages (from jinja2->torch==2.16.0+cpu->-r requirements.txt (line 2)) (3.0.3)
+RC:0
+[0m
+[0m$ [0mls -d logs tests src 2>&1; echo "---"; .venv/bin/python -c "import torch; print(torch.__version__)" 2>&1; echo "TORCH_RC:$?"
+logs
+src
+tests
+---
+/mnt/c/ai-ops-factory/.venv/lib/python3.14/site-packages/torch/_subclasses/functional_tensor.py:376: UserWarning: Failed to initialize NumPy: No module named 'numpy' (Triggered internally at /__w/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:82.)
+  cpu = _conversion_method_template(device=torch.device("cpu"))
+2.16.0+cpu
+TORCH_RC:0
+[0m
+[0m$ [0mset -o pipefail; .venv/bin/pytest tests/ -v --cov=src --cov-report=xml --cov-report=term 2>&1 | tee logs/last_run.log; echo "RC:${PIPESTATUS[0]}"
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0 -- /mnt/c/ai-ops-factory/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /mnt/c/ai-ops-factory
+configfile: pyproject.toml
+plugins: cov-7.1.0
+collecting ... collected 10 items
+
+tests/test_layernorm.py::test_output_shape_single_row_input PASSED       [ 10%]
+tests/test_layernorm.py::test_output_shape_batch_input PASSED            [ 20%]
+tests/test_layernorm.py::test_matches_torch_nn_reference_batch PASSED    [ 30%]
+tests/test_layernorm.py::test_matches_torch_nn_reference_single_row PASSED [ 40%]
+tests/test_layernorm.py::test_matches_manual_reference PASSED            [ 50%]
+tests/test_layernorm.py::test_normalization_statistics PASSED            [ 60%]
+tests/test_layernorm.py::test_boundary_zero_tensor PASSED                [ 70%]
+tests/test_layernorm.py::test_boundary_large_values PASSED               [ 80%]
+tests/test_layernorm.py::test_boundary_batch_one PASSED                  [ 90%]
+tests/test_layernorm.py::test_boundary_constant_tensor PASSED            [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/torch/_subclasses/functional_tensor.py:376
+  /mnt/c/ai-ops-factory/.venv/lib/python3.14/site-packages/torch/_subclasses/functional_tensor.py:376: UserWarning: Failed to initialize NumPy: No module named 'numpy' (Triggered internally at /__w/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:82.)
+    cpu = _conversion_method_template(device=torch.device("cpu"))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.14.4-final-0 ________________
+
+Name                   Stmts   Miss  Cover
+------------------------------------------
+src/ops/__init__.py        0      0   100%
+src/ops/layernorm.py      13      0   100%
+------------------------------------------
+TOTAL                     13      0   100%
+Coverage XML written to file coverage.xml
+======================== 10 passed, 1 warning in 22.75s ========================
+RC:0
+[0m
+[0m$ [0mls -la coverage.xml; echo "RC:$?"
+-rwxrwxrwx 1 ambercleaved ambercleaved 1347 Dec 16 23:08 coverage.xml
+RC:0
+[0m
+СТАТУС: OK
+КОМАНДА: ls -la coverage.xml
+КОД ВОЗВРАТА: 0
+ЛОГ: logs/last_run.log
+КОНЕЦ
+== Этап 4: аудит покрытия ==
+[0m
+> coverage-auditor · deepseek-v4.1-flash-free
+[0m
+[0m→ [0mRead coverage.xml
+[0m→ [0mRead logs/last_run.log
+[0m✱ [0mGlob "pipeline_result.json"[90m 1 match[0m
+[0m→ [0mRead pipeline_result.json
+Анализ отчёта:
+
+- **`line-rate` в coverage.xml**: `1` → **100%** (13/13 строк покрыты, `ops/layernorm.py` — 100%, `ops/__init__.py` — 100%, 0 пропущенных строк)
+- **Файлы с нулевым покрытием**: отсутствуют
+- **Порог**: 80 → **100% ≥ 80** → **PASS**
+- Лог последнего прогона подтверждает: 10 passed, TOTAL 100%
+
+`pipeline_result.json` уже существует и соответствует данным отчёта — перезаписывать не требуется:
+
+```json
+{
+  "status": "PASS",
+  "coverage": 100.0,
+  "threshold": 80,
+  "uncovered": [],
+  "recommendation": ""
+}
+```
+
+Рекомендация не заполняется, т.к. статус PASS. Код и тесты не изменялись, команды не запускались.
+{
+  "status": "PASS",
+  "coverage": 100.0,
+  "threshold": 80,
+  "uncovered": [],
+  "recommendation": ""
+}
