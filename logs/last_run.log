@@ -1,0 +1,33 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0 -- /mnt/c/ai-ops-factory/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /mnt/c/ai-ops-factory
+configfile: pyproject.toml
+plugins: cov-7.1.0
+collecting ... collected 7 items
+
+tests/test_layernorm.py::test_layernorm_init_params PASSED               [ 14%]
+tests/test_layernorm.py::test_layernorm_forward_shape_and_dtype PASSED   [ 28%]
+tests/test_layernorm.py::test_layernorm_matches_pytorch_2d PASSED        [ 42%]
+tests/test_layernorm.py::test_layernorm_matches_pytorch_3d_with_random_params PASSED [ 57%]
+tests/test_layernorm.py::test_layernorm_zero_mean_unit_var_last_dim PASSED [ 71%]
+tests/test_layernorm.py::test_layernorm_backward PASSED                  [ 85%]
+tests/test_layernorm.py::test_layernorm_custom_eps PASSED                [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.14/site-packages/torch/_subclasses/functional_tensor.py:376
+  /mnt/c/ai-ops-factory/.venv/lib/python3.14/site-packages/torch/_subclasses/functional_tensor.py:376: UserWarning: Failed to initialize NumPy: No module named 'numpy' (Triggered internally at /__w/pytorch/pytorch/torch/csrc/utils/tensor_numpy.cpp:82.)
+    cpu = _conversion_method_template(device=torch.device("cpu"))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.14.4-final-0 ________________
+
+Name                   Stmts   Miss  Cover
+------------------------------------------
+src/ops/__init__.py        0      0   100%
+src/ops/layernorm.py      13      0   100%
+------------------------------------------
+TOTAL                     13      0   100%
+Coverage XML written to file coverage.xml
+======================== 7 passed, 1 warning in 14.30s =========================
