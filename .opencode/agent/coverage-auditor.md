@@ -1,7 +1,7 @@
 ---
 description: Анализирует отчёт покрытия и выносит вердикт
-mode: subagent
-model: opencode/gpt-5-nano
+mode: all
+model: opencode/deepseek-v4.1-flash-free
 temperature: 0.1
 tools:
   read: true
