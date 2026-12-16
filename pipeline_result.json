@@ -2,6 +2,12 @@
   "status": "PASS",
   "coverage": 100.0,
   "threshold": 80,
+  "target": {
+    "file": "ops/layernorm.py",
+    "coverage": 100.0,
+    "lines_valid": 13,
+    "lines_covered": 13
+  },
   "uncovered": [],
   "recommendation": ""
 }

@@ -1,18 +1,21 @@
 ============================= test session starts ==============================
-platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0 -- /mnt/c/ai-ops-factory/.venv/bin/python3
+platform linux -- Python 3.14.4, pytest-9.2.0, pluggy-1.7.0 -- /mnt/c/ai-ops-factory/.venv/bin/python
 cachedir: .pytest_cache
 rootdir: /mnt/c/ai-ops-factory
 configfile: pyproject.toml
 plugins: cov-7.1.0
-collecting ... collected 7 items
+collecting ... collected 10 items
 
-tests/test_layernorm.py::test_layernorm_init_params PASSED               [ 14%]
-tests/test_layernorm.py::test_layernorm_forward_shape_and_dtype PASSED   [ 28%]
-tests/test_layernorm.py::test_layernorm_matches_pytorch_2d PASSED        [ 42%]
-tests/test_layernorm.py::test_layernorm_matches_pytorch_3d_with_random_params PASSED [ 57%]
-tests/test_layernorm.py::test_layernorm_zero_mean_unit_var_last_dim PASSED [ 71%]
-tests/test_layernorm.py::test_layernorm_backward PASSED                  [ 85%]
-tests/test_layernorm.py::test_layernorm_custom_eps PASSED                [100%]
+tests/test_layernorm.py::test_output_shape_single_row_input PASSED       [ 10%]
+tests/test_layernorm.py::test_output_shape_batch_input PASSED            [ 20%]
+tests/test_layernorm.py::test_matches_torch_nn_reference_batch PASSED    [ 30%]
+tests/test_layernorm.py::test_matches_torch_nn_reference_single_row PASSED [ 40%]
+tests/test_layernorm.py::test_matches_manual_reference PASSED            [ 50%]
+tests/test_layernorm.py::test_normalization_statistics PASSED            [ 60%]
+tests/test_layernorm.py::test_boundary_zero_tensor PASSED                [ 70%]
+tests/test_layernorm.py::test_boundary_large_values PASSED               [ 80%]
+tests/test_layernorm.py::test_boundary_batch_one PASSED                  [ 90%]
+tests/test_layernorm.py::test_boundary_constant_tensor PASSED            [100%]
 
 =============================== warnings summary ===============================
 .venv/lib/python3.14/site-packages/torch/_subclasses/functional_tensor.py:376
@@ -23,11 +26,12 @@ tests/test_layernorm.py::test_layernorm_custom_eps PASSED                [100%]
 ================================ tests coverage ================================
 _______________ coverage: platform linux, python 3.14.4-final-0 ________________
 
-Name                   Stmts   Miss  Cover
-------------------------------------------
+Name                   Stmts   Miss  Cover   Missing
+----------------------------------------------------
 src/ops/__init__.py        0      0   100%
 src/ops/layernorm.py      13      0   100%
-------------------------------------------
+----------------------------------------------------
 TOTAL                     13      0   100%
 Coverage XML written to file coverage.xml
-======================== 7 passed, 1 warning in 14.30s =========================
+Required test coverage of 80% reached. Total coverage: 100.00%
+======================== 10 passed, 1 warning in 32.45s ========================
