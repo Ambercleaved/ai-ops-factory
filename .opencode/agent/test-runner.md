@@ -1,7 +1,7 @@
 ---
 description: Запускает автотесты и сохраняет отчёты. Единственный агент с правом выполнять команды.
 mode: primary
-model: opencode/glm-5.3-flash-free
+model: opencode/deepseek-v4.1-flash-free
 temperature: 0.1
 tools:
   write: true
